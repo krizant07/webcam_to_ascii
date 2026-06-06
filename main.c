@@ -14,50 +14,53 @@ void die(const char *name) {
   exit(-1);
 }
 
-int main(void) {
-  int webcamFD = open("/dev/video0", O_RDWR);
-  if (webcamFD == -1) {
-    die("webcanFD open");
+int main(int argc, char **argv) {
+  if (argc <= 1) {
+    printf("\nUsage: %s /dev/video*\n", argv[0]);
+    printf("To list possible video devices:\n$ls /dev | grep video\n");
+    return 1;
   }
 
+  const char *webcamPath = argv[1];
   struct v4l2_capability capabilities = {0};
-
-  if (ioctl(webcamFD, VIDIOC_QUERYCAP, &capabilities) == -1) {
-    die("ioctl VIDIOC_QUERYCAP");
-  }
-  // Thank you linux docs
-  printf("Version: %u.%u.%u\n", (capabilities.version >> 16) & 0xFF,
-         (capabilities.version >> 8) & 0xFF, capabilities.version & 0xFF);
-
   struct v4l2_format fmt = {0};
-  // Grayscale = 0.299R + 0.587G + 0.114B
-  fmt.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
-  fmt.fmt.pix.pixelformat = V4L2_PIX_FMT_YUYV;
-
-  if (ioctl(webcamFD, VIDIOC_S_FMT, &fmt) == -1) {
-    die("ioctl VIDIOC_S_FMT");
-  }
-
-  uint32_t pixel_format = fmt.fmt.pix.pixelformat;
-
-  printf("Format 4 Char code: %c%c%c%c\n", (pixel_format & 0xFF),
-         ((pixel_format >> 8) & 0xFF), ((pixel_format >> 16) & 0xFF),
-         ((pixel_format >> 24) & 0xFF));
-
-  int width = fmt.fmt.pix.width;
-  int height = fmt.fmt.pix.height;
-  const char *characters = ".:-=+*#%@";
-  uint8_t character_num = 10;
-  printf("Width: %d\n", width);
-  printf("Height: %d\n", height);
+  struct v4l2_requestbuffers reqbuf = {0};
+  int webcamFD;
+  int height;
+  int width;
 
   struct {
     void *start;
     size_t length;
   } *buffers;
 
-  struct v4l2_requestbuffers reqbuf = {0};
-  reqbuf.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+  const char *characters = ".:-=+*#%@";
+  uint8_t character_num = 10;
+
+  __u32 type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+
+  webcamFD = open(webcamPath, O_RDWR);
+  if (webcamFD == -1) {
+    die("webcanFD open");
+  }
+
+  if (ioctl(webcamFD, VIDIOC_QUERYCAP, &capabilities) == -1) {
+    die("ioctl VIDIOC_QUERYCAP");
+  }
+
+  fmt.type = type;
+  fmt.fmt.pix.pixelformat = V4L2_PIX_FMT_YUYV;
+
+  if (ioctl(webcamFD, VIDIOC_S_FMT, &fmt) == -1) {
+    die("ioctl VIDIOC_S_FMT");
+  }
+
+  width = fmt.fmt.pix.width;
+  height = fmt.fmt.pix.height;
+  printf("Width: %d\n", width);
+  printf("Height: %d\n", height);
+
+  reqbuf.type = type;
   reqbuf.memory = V4L2_MEMORY_MMAP;
   reqbuf.count = 20;
 
@@ -92,13 +95,12 @@ int main(void) {
     }
   }
 
-  __u32 type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
-
   if (ioctl(webcamFD, VIDIOC_STREAMON, &type) == -1) {
     die("ioctl VIDIOC_STREAMON");
   }
 
-  for (;;) {
+  // No quit, i dont wanna just for this.
+  for (int i = 0; i < 60; ++i) {
     struct v4l2_buffer readBuf = {0};
     readBuf.type = type;
     readBuf.memory = V4L2_MEMORY_MMAP;
@@ -115,13 +117,11 @@ int main(void) {
 
     uint8_t *bytes = (uint8_t *)buffers[readBuf.index].start;
 
-    // 640 x 360 because bytes:pixels is 4:2
-
     for (int i = 0; i < height * 2; i += 10) {
       for (int j = 0; j < width * 2; j += 10) {
-        uint8_t grey = bytes[(i * width) + j]; // Y of first byte
+        uint8_t grey = bytes[(i * width) + j]; // Y = Greyscale
 
-        printf("%c", characters[(uint8_t)((((float)grey) / 255.0) * 10)]);
+        printf("%c", characters[(uint8_t)((grey / 255.0) * 10)]);
       }
       printf("\n");
     }
@@ -129,6 +129,10 @@ int main(void) {
     if (ioctl(webcamFD, VIDIOC_QBUF, &readBuf) == -1) {
       die("ioctl VIDIOC_QBUF");
     }
+  }
+
+  if (ioctl(webcamFD, VIDIOC_STREAMOFF, &type) == -1) {
+    die("ioctl VIDIOC_STREAMOFF");
   }
 
   close(webcamFD);

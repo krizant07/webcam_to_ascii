@@ -3,6 +3,3 @@ webcam_ascii: main.o
 
 main.o: main.c
 	gcc -c main.c
-
-run: webcam_ascii
-	./webcam_ascii
