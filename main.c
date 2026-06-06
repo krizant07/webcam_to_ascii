@@ -34,8 +34,8 @@ int main(int argc, char **argv) {
     size_t length;
   } *buffers;
 
-  const char *characters = ".:-=+*#%@";
-  uint8_t character_num = 10;
+  const char *characters = " .:-=+*#%@";
+  uint8_t character_num = strlen(characters);
 
   __u32 type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
 
@@ -117,11 +117,11 @@ int main(int argc, char **argv) {
 
     uint8_t *bytes = (uint8_t *)buffers[readBuf.index].start;
 
-    for (int i = 0; i < height * 2; i += 10) {
-      for (int j = 0; j < width * 2; j += 10) {
-        uint8_t grey = bytes[(i * width) + j]; // Y = Greyscale
+    for (int i = 0; i < height; i += 6) {
+      for (int j = 0; j < width * 2; j += 6) {
+        uint8_t grey = bytes[(i * width * 2) + j]; // Y = Greyscale
 
-        printf("%c", characters[(uint8_t)((grey / 255.0) * 10)]);
+        printf("%c", characters[(uint8_t)((grey / 255.0) * character_num)]);
       }
       printf("\n");
     }
