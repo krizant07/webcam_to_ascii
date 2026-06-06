@@ -9,19 +9,19 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
-void die(const char *name) {
+void die(const char* name) {
   perror(name);
   exit(-1);
 }
 
-int main(int argc, char **argv) {
+int main(int argc, char** argv) {
   if (argc <= 1) {
     printf("\nUsage: %s /dev/video*\n", argv[0]);
     printf("To list possible video devices:\n$ls /dev | grep video\n");
     return 1;
   }
 
-  const char *webcamPath = argv[1];
+  const char* webcamPath = argv[1];
   struct v4l2_capability capabilities = {0};
   struct v4l2_format fmt = {0};
   struct v4l2_requestbuffers reqbuf = {0};
@@ -29,15 +29,19 @@ int main(int argc, char **argv) {
   int height;
   int width;
 
-  struct {
-    void *start;
-    size_t length;
-  } *buffers;
+  int resolution_divisor = 1;
 
-  const char *characters = " .:-=+*#%@";
+  struct {
+    void* start;
+    size_t length;
+  }* buffers;
+
+  const char* characters = " .:-=+*#%@";
   uint8_t character_num = strlen(characters);
 
   __u32 type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+
+  char* output_buffer;
 
   webcamFD = open(webcamPath, O_RDWR);
   if (webcamFD == -1) {
@@ -50,6 +54,8 @@ int main(int argc, char **argv) {
 
   fmt.type = type;
   fmt.fmt.pix.pixelformat = V4L2_PIX_FMT_YUYV;
+  fmt.fmt.pix.width = 640;
+  fmt.fmt.pix.height = 480;
 
   if (ioctl(webcamFD, VIDIOC_S_FMT, &fmt) == -1) {
     die("ioctl VIDIOC_S_FMT");
@@ -59,6 +65,8 @@ int main(int argc, char **argv) {
   height = fmt.fmt.pix.height;
   printf("Width: %d\n", width);
   printf("Height: %d\n", height);
+
+  output_buffer = malloc((height / resolution_divisor) * (width * 2) / resolution_divisor);
 
   reqbuf.type = type;
   reqbuf.memory = V4L2_MEMORY_MMAP;
@@ -75,17 +83,13 @@ int main(int argc, char **argv) {
     buffer.type = reqbuf.type;
     buffer.memory = V4L2_MEMORY_MMAP;
     buffer.index = i;
-    buffer.reserved2 = 0;
-    buffer.reserved = 0;
-    buffer.flags = 0;
 
     if (ioctl(webcamFD, VIDIOC_QUERYBUF, &buffer) == -1) {
       die("ioctl VIDIOC_QUERYBUF");
     }
 
     buffers[i].length = buffer.length;
-    buffers[i].start = mmap(NULL, buffer.length, PROT_READ | PROT_WRITE,
-                            MAP_SHARED, webcamFD, buffer.m.offset);
+    buffers[i].start = mmap(NULL, buffer.length, PROT_READ | PROT_WRITE, MAP_SHARED, webcamFD, buffer.m.offset);
     if (buffers[i].start == MAP_FAILED) {
       die("mmap");
     }
@@ -100,31 +104,29 @@ int main(int argc, char **argv) {
   }
 
   // No quit, i dont wanna just for this.
-  for (int i = 0; i < 60; ++i) {
+  for (int i = 0; i < 300; ++i) {
     struct v4l2_buffer readBuf = {0};
     readBuf.type = type;
     readBuf.memory = V4L2_MEMORY_MMAP;
-    readBuf.reserved2 = 0;
-    readBuf.reserved = 0;
-    readBuf.flags = 0;
 
     if (ioctl(webcamFD, VIDIOC_DQBUF, &readBuf) == -1) {
       die("ioctl VIDIOC_DQBUF");
     }
 
-    printf("Bytes used: %u\n", readBuf.bytesused);
-    printf("length: %u\n", readBuf.length);
+    uint8_t* bytes = (uint8_t*)buffers[readBuf.index].start;
+    char* p = output_buffer;
 
-    uint8_t *bytes = (uint8_t *)buffers[readBuf.index].start;
+    for (int i = 0; i < height; i += resolution_divisor * 2) {
+      int line_skip = i * width * 2;
+      for (int j = 0; j < width * 2; j += resolution_divisor * 2) {
+        uint8_t grey = bytes[(line_skip) + j]; // Y = Greyscale
 
-    for (int i = 0; i < height; i += 6) {
-      for (int j = 0; j < width * 2; j += 6) {
-        uint8_t grey = bytes[(i * width * 2) + j]; // Y = Greyscale
-
-        printf("%c", characters[(uint8_t)((grey / 255.0) * character_num)]);
+        *p++ = characters[(uint8_t)((grey / 255.0) * character_num)];
       }
-      printf("\n");
+      *p++ = '\n';
     }
+
+    fwrite(output_buffer, 1, p - output_buffer, stdout);
 
     if (ioctl(webcamFD, VIDIOC_QBUF, &readBuf) == -1) {
       die("ioctl VIDIOC_QBUF");
